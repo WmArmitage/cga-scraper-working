@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 import requests
 from bs4 import BeautifulSoup
@@ -106,6 +107,7 @@ def fetch_events_for_day(target_date: date) -> str:
     
     if not hasattr(session, 'asp_tokens'):
         r = session.get(search_url, verify=False, timeout=10)
+        r.raise_for_status()
         soup = BeautifulSoup(r.text, "html.parser")
         session.asp_tokens = {
             f: soup.find("input", attrs={"name": f}).get("value", "")
@@ -122,6 +124,7 @@ def fetch_events_for_day(target_date: date) -> str:
 
     headers = {"User-Agent": USER_AGENT, "Referer": search_url}
     response = session.post(xhr_url, headers=headers, data=data, verify=False, timeout=20)
+    response.raise_for_status()
     return response.text
 
 def build_ics(events: List[Event]) -> str:
@@ -141,9 +144,10 @@ def build_ics(events: List[Event]) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 def main():
-    start_date = datetime.now().date()
+    start_date = datetime.now(ZoneInfo(TZID)).date()
     days_to_pull = 14
     all_events = []
+    failed_days = []
 
     print(f"[*] Starting CGA Scraper for {days_to_pull} days...")
 
@@ -157,6 +161,12 @@ def main():
             time.sleep(0.5)
         except Exception as e:
             print(f"  [!] Error on {current}: {e}")
+            failed_days.append(current)
+
+    if failed_days:
+        raise RuntimeError(
+            f"Failed to scrape {len(failed_days)} day(s); calendar was not updated."
+        )
 
     if all_events:
         # Unique events based on UID
@@ -164,7 +174,9 @@ def main():
         OUTPUT_ICS.write_text(build_ics(final), "utf-8")
         print(f"\n[SUCCESS] Wrote {len(final)} events to {OUTPUT_ICS}")
     else:
-        print("\n[FAIL] No events found. Please check if the CGA website is up.")
+        raise RuntimeError(
+            "No events found; calendar was not updated. Check the CGA website."
+        )
 
 if __name__ == "__main__":
     main()

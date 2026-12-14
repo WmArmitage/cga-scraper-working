@@ -1,0 +1,67 @@
+name: Update CGA calendar
+
+on:
+  schedule:
+    # Mondays at 11:17 UTC (06:17 EST / 07:17 EDT).
+    - cron: '17 11 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - cga_scraper.py
+      - requirements.txt
+      - tests/**
+      - web/**
+      - .github/workflows/update-calendar.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cga-calendar-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test scraper
+        run: python -m unittest discover -s tests -v
+      - name: Generate calendar
+        run: python cga_scraper.py
+      - name: Prepare public files
+        run: |
+          mkdir -p _site
+          cp web/index.html _site/index.html
+          cp cga.ics _site/cga.ics
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    # Manual runs on other branches must not replace the published calendar.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Publish calendar
+        id: deployment
+        uses: actions/deploy-pages@v4

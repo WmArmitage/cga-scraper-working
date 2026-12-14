@@ -224,3 +224,6 @@ scraper.txt
 
 # Debug artifacts
 debug_response.html
+
+# GitHub Pages build output
+_site/
